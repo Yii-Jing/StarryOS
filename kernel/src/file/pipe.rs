@@ -12,7 +12,10 @@ use axtask::{
     current,
     future::{block_on, poll_io},
 };
-use linux_raw_sys::{general::S_IFIFO, ioctl::FIONREAD};
+use linux_raw_sys::{
+    general::{PIPE_BUF, S_IFIFO},
+    ioctl::FIONREAD,
+};
 use memory_addr::PAGE_SIZE_4K;
 use ringbuf::{
     HeapRb,
@@ -151,6 +154,7 @@ impl FileLike for Pipe {
             return Ok(0);
         }
 
+        let small_write = size <= PIPE_BUF as usize;
         let mut total_written = 0;
 
         block_on(poll_io(self, IoEvents::OUT, self.nonblocking(), || {
@@ -161,6 +165,14 @@ impl FileLike for Pipe {
 
             let written = {
                 let mut prod = self.shared.buffer.lock();
+                // 小写入要一次写完，空间不足就先不写。
+                if small_write {
+                    let available = prod.vacant_len();
+                    if available < size {
+                        return Err(AxError::WouldBlock);
+                    }
+                }
+
                 let (left, right) = prod.vacant_slices_mut();
                 let mut count = src.read(unsafe { left.assume_init_mut() })?;
                 if count >= left.len() {
