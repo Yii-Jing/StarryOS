@@ -91,7 +91,8 @@ impl Pipe {
         let new_size = new_size.div_ceil(PAGE_SIZE_4K).max(1) * PAGE_SIZE_4K;
 
         let mut buffer = self.shared.buffer.lock();
-        if new_size == buffer.capacity().get() {
+        let old_size = buffer.capacity().get();
+        if new_size == old_size {
             return Ok(());
         }
         if new_size < buffer.occupied_len() {
@@ -101,6 +102,12 @@ impl Pipe {
         let (left, right) = old_buffer.as_slices();
         buffer.push_slice(left);
         buffer.push_slice(right);
+
+        drop(buffer);
+        if new_size > old_size {
+            // 扩容后有了空位，唤醒等待写入的进程。
+            self.shared.poll_tx.wake();
+        }
         Ok(())
     }
 }
