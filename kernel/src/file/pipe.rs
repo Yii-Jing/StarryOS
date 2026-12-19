@@ -157,7 +157,7 @@ impl FileLike for Pipe {
         let small_write = size <= PIPE_BUF as usize;
         let mut total_written = 0;
 
-        block_on(poll_io(self, IoEvents::OUT, self.nonblocking(), || {
+        let result = block_on(poll_io(self, IoEvents::OUT, self.nonblocking(), || {
             if self.closed() {
                 raise_pipe();
                 return Err(AxError::BrokenPipe);
@@ -189,7 +189,18 @@ impl FileLike for Pipe {
                 }
             }
             Err(AxError::WouldBlock)
-        }))
+        }));
+
+        match result {
+            Ok(n) => Ok(n),
+            Err(err) => {
+                if total_written == 0 {
+                    return Err(err);
+                }
+                // 写入中途出错，返回已经写入的字节数。
+                Ok(total_written)
+            }
+        }
     }
 
     fn stat(&self) -> AxResult<Kstat> {
