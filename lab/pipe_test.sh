@@ -4,4 +4,5 @@ status=0
 /pipe_atomic || status=1
 /pipe_interrupt || status=1
 /pipe_resize || status=1
+/pipe_combined || status=1
 exit "$status"

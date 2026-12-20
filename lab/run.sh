@@ -10,9 +10,10 @@ docker run --rm --network none -v "$PWD/.lab/run:/work:ro" --entrypoint timeout 
     qemu-system-riscv64 -machine virt -cpu rv64 -smp 1 -m 1G -nographic -no-reboot -nic none -bios default \
     -kernel "/work/$kernel.bin" -drive id=disk0,if=none,format=raw,snapshot=on,file=/work/test.img \
     -device virtio-blk-pci,drive=disk0 > ".lab/$kernel.log"
-grep -E 'nonblock:|two writers:|interrupt:|resize:|PIPE_TEST' ".lab/$kernel.log"
+grep -E 'nonblock:|two writers:|interrupt:|resize:|combined:|PIPE_TEST' ".lab/$kernel.log"
 if [ "$kernel" = current ]; then
-    grep -q 'PIPE_TEST nonblock=1 atomic=1' .lab/current.log
+    grep -q 'PIPE_TEST nonblock=1 atomic=1 short_one=1 exact=1 large=1' .lab/current.log
     grep -q 'PIPE_TEST before=1 after=1 closed=1' .lab/current.log
     grep -q 'PIPE_TEST resize=1' .lab/current.log
+    grep -q 'PIPE_TEST writers_resize=1 small_interrupt=1' .lab/current.log
 fi

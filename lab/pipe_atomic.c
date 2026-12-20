@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,33 +14,41 @@
 
 static char buf[CAPACITY];
 
-static void prepare(int fd[2])
+static void prepare(int fd[2], int room)
 {
     if (pipe(fd) < 0 || fcntl(fd[1], F_GETPIPE_SZ) != CAPACITY) {
         printf("unexpected pipe capacity or pipe error\n");
         exit(1);
     }
 
-    // 只给写端留 20 字节。
-    if (write(fd[1], buf, FILL_SIZE) != FILL_SIZE)
+    int fill = CAPACITY - room;
+    if (write(fd[1], buf, fill) != fill)
         exit(1);
 }
 
-static int nonblock_test(void)
+static int nonblock_test(int size, int room, int expected)
 {
     int fd[2];
-    prepare(fd);
+    prepare(fd, room);
     // 非阻塞写入可以直接观察返回值。
     if (fcntl(fd[1], F_SETFL, O_NONBLOCK) < 0)
         exit(1);
 
     errno = 0;
-    int n = write(fd[1], buf, MSG_SIZE);
+    int n = write(fd[1], buf, size);
     int err = errno;
-    printf("nonblock: write=%d errno=%d\n", n, err);
+    // 核对管道中实际增加的字节数。
+    int queued;
+    if (ioctl(fd[0], FIONREAD, &queued) < 0)
+        exit(1);
+    int added = queued - (CAPACITY - room);
+    printf("nonblock: size=%d room=%d write=%d errno=%d added=%d\n",
+           size, room, n, err, added);
     close(fd[0]);
     close(fd[1]);
-    return n == -1 && err == EAGAIN;
+    if (expected == -1)
+        return n == -1 && err == EAGAIN && added == 0;
+    return n == expected && added == expected;
 }
 
 // 循环读取以处理短读。
@@ -59,7 +68,7 @@ static int two_writers(void)
     int fd[2];
     char msg[MSG_SIZE];
     char data[2 * MSG_SIZE + 1];
-    prepare(fd);
+    prepare(fd, 20);
 
     int pid_a = fork();
     if (pid_a < 0)
@@ -115,8 +124,14 @@ static int two_writers(void)
 
 int main(void)
 {
-    int nonblock = nonblock_test();
+    int nonblock = nonblock_test(MSG_SIZE, 20, -1);
+    // 4096 字节的小写入必须一次写完。
+    int short_one = nonblock_test(4096, 4095, -1);
+    int exact = nonblock_test(4096, 4096, 4096);
+    // 超过上限后允许分段写入。
+    int large = nonblock_test(4097, 20, 20);
     int atomic = two_writers();
-    printf("PIPE_TEST nonblock=%d atomic=%d\n", nonblock, atomic);
-    return !(nonblock && atomic);
+    printf("PIPE_TEST nonblock=%d atomic=%d short_one=%d exact=%d large=%d\n",
+           nonblock, atomic, short_one, exact, large);
+    return !(nonblock && atomic && short_one && exact && large);
 }
