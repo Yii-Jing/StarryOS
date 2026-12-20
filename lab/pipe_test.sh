@@ -5,4 +5,5 @@ status=0
 /pipe_interrupt || status=1
 /pipe_resize || status=1
 /pipe_combined || status=1
+/pipe_analysis || status=1
 exit "$status"
